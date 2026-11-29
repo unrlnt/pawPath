@@ -111,10 +111,24 @@ build with `VITE_OSM_WEBSITE_URL` and `VITE_OSM_API_URL` set to that host.
 
 ### When the builder rebuilds
 
-On first start, when the tiles are older than `REBUILD_AFTER_DAYS`, and when
-the build recipe changed since the last build: `TILE_REGIONS`, the schema, the
-osmium filter or the bundled data. So a deploy that changes any of these
-rebuilds right away; an app-only deploy does not.
+A rebuild is **due** when the tiles are older than `REBUILD_AFTER_DAYS`
+(default 7), or when the build recipe changed since the last build:
+`TILE_REGIONS`, the schema, the osmium filter or the bundled data. An app-only
+deploy changes none of these.
+
+A due rebuild **starts only inside `BUILD_WINDOW`** (default `00-05`: hours in
+UTC, i.e. 01:00–06:00 in Dutch winter time and 02:00–07:00 in summer), so the
+heavy work happens at night. Builds run at the lowest CPU and disk priority
+(`nice 19`, `ionice` idle). Exceptions:
+
+- a server **without tiles** builds at once (first deploy);
+- **force a build now**: open Coolify's terminal for the `tiles` container
+  and run `touch /srv/tiles/.build-now`. It is picked up within 30 minutes
+  (`CHECK_INTERVAL`);
+- `BUILD_WINDOW=` (empty) allows any time, as before.
+
+New OSM edits reach the Geofabrik extracts the next day, and PawPath with
+the next build after that.
 
 ### Watching the builder
 

@@ -724,6 +724,25 @@ proxy certificate in a throwaway copy), Flevoland tiles mounted:
 
 ### Decisions log
 
+**Night builds at low priority (2026-11-29, owner)**
+
+- Stays NL+DE. A due rebuild (age or changed recipe) now **waits for
+  `BUILD_WINDOW`** (default `00-05` UTC, may wrap midnight; empty = any
+  time) and runs under `nice -n 19` + `ionice -c 3`. A server without tiles
+  builds at once; `touch /srv/tiles/.build-now` forces one. Checks every
+  30 min (`CHECK_INTERVAL`, was 6 h — a check reads two small files), so the
+  window and the trigger are never missed by hours.
+- Tested with a stub build: empty server outside the window → builds at
+  once; stale tiles outside → "waiting for the build window"; `.build-now`
+  outside → builds and removes the trigger; stale inside → builds; the build
+  ran at nice 19.
+- Measured on the server: the NL+DE build takes ~40 min (2026-11-23,
+  19:51→20:33 UTC). **Cloudflare does not cache the tiles** (`cf-cache-status:
+  DYNAMIC`): `.pmtiles` is not a cached extension, and the free plan caches no
+  file over 512 MB anyway — every range request reaches Caddy. Revised planet
+  estimate from the measured ratio (≈ 6 GB of extracts → 1.32 GB): 12–20 GB
+  of tiles, 70–100 GB temporary disk, ~8–15 h, ~90 GB of downloads per build.
+
 **Sign in with OpenStreetMap; walks backup (2026-11-28, owner request)**
 
 - **Why**: the owner (and later others) wants to add amenities directly from

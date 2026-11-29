@@ -40,6 +40,9 @@ services:
       TILE_REGIONS: ${TILE_REGIONS:-nl-de}
       JAVA_XMX: ${JAVA_XMX:-4g}
       REBUILD_AFTER_DAYS: ${REBUILD_AFTER_DAYS:-7}
+      # Due rebuilds start only in these hours (UTC): 00-05 = 01–06 h Dutch
+      # winter time. Empty = any time. Force one: touch /srv/tiles/.build-now
+      BUILD_WINDOW: ${BUILD_WINDOW-00-05}
     volumes:
       - tiles:/srv/tiles
       - tiles-work:/work
