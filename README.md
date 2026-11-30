@@ -12,14 +12,69 @@ anything.
 ## How it works
 
 The map data is **OpenStreetMap**, pre-processed once a week into our own
-vector tiles (`pawpath-YYYYMMDD-HHMM.pmtiles`) and served as a static file. The
-browser loads only the tiles it looks at. There is no backend and no API key.
+vector tiles — one small static file per map tile — and served by a plain web
+server behind a CDN. The browser loads only the tiles it looks at. There is no
+backend, no database and no API key.
 
 ```
 src/data/layers.ts          the ONE definition of every layer, tag and level
   └─ tools/tiles/generateSchema.ts → pawpath.schema.yml (Planetiler)
-       └─ tools/tiles/build.sh     → public/tiles/pawpath-*.pmtiles + manifest.json
+       └─ tools/tiles/build.sh     → tiles/v/<build>/{z}/{x}/{y}.pbf + manifest.json
 ```
+
+## Host a mirror — volunteers welcome 🐾
+
+Because the map is just static files, anyone with a small server can help
+carry the load: you build and serve the tiles for **a region you choose**,
+and walkers in that region get their map from you. No accounts, no database,
+no data copied from us — your server builds its own tiles from
+OpenStreetMap every week, with the same two Docker containers we run.
+
+**How walkers end up on your server**
+
+1. The app knows every mirror from [`src/data/mirrors.json`](src/data/mirrors.json).
+2. When someone opens the map, it asks each mirror whose area covers the map
+   for its small `manifest.json`, and times the answer — that reflects both
+   distance and how busy the server is.
+3. It uses the **fastest** mirror that is up to date (build < 14 days old)
+   and runs the same map format as the app, unless the main server is
+   clearly faster. **Several mirrors for the same region are welcome:** the
+   fastest one serves each walker, so the load spreads by itself.
+4. If a mirror stops answering, the app moves to the next-fastest one, or
+   back to the main server — walkers never see a broken map.
+5. While your server is in use, the map credits you: *"Tiles hosted by
+   <your name>"*.
+
+**Pick your region** — any [Geofabrik](https://download.geofabrik.de) extract,
+as small or large as your server allows, and several at once:
+
+| You want to cover | `TILE_REGIONS` | Roughly needs |
+|---|---|---|
+| A province or state | `europe/netherlands/utrecht`, `europe/germany/bayern`, `north-america/us/oregon` | < 1 GB disk, 2–4 GB RAM, minutes |
+| A country | `europe/belgium` | ~1–3 GB disk (+ ~10 GB while building), 4 GB RAM, < 1 h |
+| A few countries | `europe/belgium,europe/luxembourg,europe/france` | add them up |
+| A continent | `europe` | ~5–10 GB disk (+ ~70 GB while building), 8–16 GB RAM, hours |
+
+**Join in four steps**
+
+1. Run `docker compose up -d` from this repository on a server with an
+   **https** domain, with `TILE_REGIONS` set to your region (Coolify works
+   too). The first build starts at once, then it rebuilds weekly at night.
+2. Check `https://your.domain/tiles/manifest.json` — it lists your build,
+   its areas and its schema.
+3. Add yourself to [`src/data/mirrors.json`](src/data/mirrors.json) and open a
+   pull request:
+   ```json
+   { "id": "be-yourname", "name": "Your name", "manifest": "https://your.domain/tiles/manifest.json",
+     "areas": [[2.5, 49.4, 6.5, 51.6]], "contact": "@your-github" }
+   ```
+   `areas` are `[west, south, east, north]` boxes around your region (your
+   manifest lists them too). Name and contact are public.
+4. Keep your copy of this repository up to date. A mirror on an older map
+   format is simply skipped until it updates.
+
+Everything in detail — testing your mirror before the pull request, other
+static hosts, removal — is in **[docs/mirrors.md](docs/mirrors.md)**.
 
 ## Running locally
 
