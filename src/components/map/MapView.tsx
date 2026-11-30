@@ -20,6 +20,7 @@ import {
   MAP_STYLE_URL,
 } from '../../config';
 import { SOURCE_ATTRIBUTION } from '../../data/attribution';
+import { fetchTile, fromProtocolUrl, isTileTemplate } from '../../data/sources/tileFiles';
 import { isFeatureLevel, isLayerKey, type FeatureLevel, type LayerKey } from '../../data/layers';
 import { GLYPHS, registerIcons } from '../../map/icons';
 import type { PawsByExposure } from '../../lib/conditions/pawBySurface';
@@ -40,14 +41,25 @@ import { reportKindFor, type ReportKind } from '../../lib/notes';
 import type { LngLat, RouteSegment } from '../../lib/routing/route';
 import { palette, pawRisk } from '../../styles/tokens';
 
-// One protocol handler for the page's lifetime; it caches archive headers.
+// One handler per protocol for the page's lifetime (pmtiles caches headers).
 let protocolRegistered = false;
 function registerPmtiles(): void {
   if (protocolRegistered) return;
   const protocol = new Protocol();
   maplibregl.addProtocol('pmtiles', protocol.tile);
+  // Per-tile files (server and mirrors): fetch, unpack, hand to MapLibre.
+  maplibregl.addProtocol('pawfiles', async (params, abort) => {
+    const url = fromProtocolUrl(params.url);
+    if (url === undefined) throw new Error(`bad tile url ${params.url}`);
+    const data = await fetchTile(url, 0, 0, 0, abort.signal);
+    return { data: data ?? new ArrayBuffer(0) };
+  });
   protocolRegistered = true;
 }
+
+/** Mirror names come from a reviewed file, but the attribution is HTML: escape anyway. */
+const escapeHtml = (text: string): string =>
+  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 const USER_SOURCE_ID = 'pawpath-user';
 const ROUTE_SOURCE_ID = 'pawpath-route';
@@ -95,8 +107,14 @@ export interface Viewport {
 export interface MapViewProps {
   readonly centre: { lat: number; lng: number };
   readonly zoom: number;
-  /** Absolute URL of the current .pmtiles file; undefined until the manifest loads. */
+  /**
+   * Where the PawPath tiles are: an absolute `.pmtiles` URL, or a per-tile
+   * URL template (`…/{z}/{x}/{y}.pbf`, main server or a mirror). Undefined
+   * until the manifest loads. A new value swaps the source in place.
+   */
   readonly tilesUrl: string | undefined;
+  /** Credit for a community mirror serving the tiles, shown in the attribution. */
+  readonly tilesCredit?: string | undefined;
   readonly enabledLayers: readonly LayerKey[];
   /** Levels switched off in the filter sheet (dog=yes until opted in). */
   readonly disabledLevels: readonly FeatureLevel[];
@@ -233,6 +251,7 @@ export default function MapView({
   centre,
   zoom,
   tilesUrl,
+  tilesCredit,
   enabledLayers,
   disabledLevels,
   paws,
@@ -255,25 +274,50 @@ export default function MapView({
   const mapRef = useRef<MapLibreMap | null>(null);
   const styleReady = useRef(false);
   // Latest props for handlers registered once.
-  const latest = useRef({ tilesUrl, enabledLayers, disabledLevels, paws, warnings, userPosition, onViewportChange, onDropPin, route, onReportGone, onUserPan });
-  latest.current = { tilesUrl, enabledLayers, disabledLevels, paws, warnings, userPosition, onViewportChange, onDropPin, route, onReportGone, onUserPan };
+  const latest = useRef({ tilesUrl, tilesCredit, enabledLayers, disabledLevels, paws, warnings, userPosition, onViewportChange, onDropPin, route, onReportGone, onUserPan });
+  latest.current = { tilesUrl, tilesCredit, enabledLayers, disabledLevels, paws, warnings, userPosition, onViewportChange, onDropPin, route, onReportGone, onUserPan };
   const markers = useRef<maplibregl.Marker[]>([]);
+
+  /** The tiles URL (and credit) the source was built from, to notice a switch. */
+  const sourceKey = useRef<string | undefined>(undefined);
+  /** Paths already given their shade state (reset when the source is replaced). */
+  const shadeSeen = useRef(new Set<string | number>());
 
   /** Adds our source and layers if the style is ready and the URL known. Idempotent. */
   const syncPawpath = (map: MapLibreMap): void => {
     const url = latest.current.tilesUrl;
     if (!styleReady.current || url === undefined) return;
     const { specs } = pawpathLayerSpecs(latest.current.disabledLevels);
+    const credit = latest.current.tilesCredit;
+    const key = `${url}|${credit ?? ''}`;
+    let before: string | undefined;
+    if (map.getSource(PAWPATH_SOURCE_ID) !== undefined && sourceKey.current !== key) {
+      // A new build, or another server (mirror ⇄ main): replace the source,
+      // keeping our layers at the same place in the stack.
+      const order = map.getStyle().layers.map((l) => l.id);
+      const ours = new Set(specs.map((s) => s.id));
+      const last = Math.max(...order.map((id, i) => (ours.has(id) ? i : -1)));
+      before = order.slice(last + 1).find((id) => !ours.has(id));
+      for (const spec of specs) if (map.getLayer(spec.id) !== undefined) map.removeLayer(spec.id);
+      map.removeSource(PAWPATH_SOURCE_ID);
+      shadeSeen.current.clear();
+    }
     if (map.getSource(PAWPATH_SOURCE_ID) === undefined) {
       registerIcons(map);
-      map.addSource(PAWPATH_SOURCE_ID, {
-        type: 'vector',
-        url: `pmtiles://${url}`,
-        attribution: [SOURCE_ATTRIBUTION.osm, SOURCE_ATTRIBUTION.eea]
-          .map((s) => `<a href="${s.url}" target="_blank" rel="noopener">${s.label}</a>`)
-          .join(' | '),
-      });
-      for (const spec of specs) map.addLayer(spec);
+      const attribution = [
+        ...[SOURCE_ATTRIBUTION.osm, SOURCE_ATTRIBUTION.eea].map(
+          (s) => `<a href="${s.url}" target="_blank" rel="noopener">${s.label}</a>`,
+        ),
+        ...(credit === undefined ? [] : [`Tiles hosted by ${escapeHtml(credit)}`]),
+      ].join(' | ');
+      map.addSource(
+        PAWPATH_SOURCE_ID,
+        isTileTemplate(url)
+          ? { type: 'vector', tiles: [`pawfiles://${url}`], minzoom: 0, maxzoom: 14, attribution }
+          : { type: 'vector', url: `pmtiles://${url}`, attribution },
+      );
+      for (const spec of specs) map.addLayer(spec, before);
+      sourceKey.current = key;
     } else {
       // Level filters changed: swap the filter expressions in place.
       for (const spec of specs) {
@@ -533,12 +577,11 @@ export default function MapView({
 
     // Shade per path for the paw colours: annotate newly loaded paths once the
     // map settles, only while paths are shown (they draw from z15).
-    const shadeSeen = new Set<string | number>();
     map.on('idle', () => {
       const id = SURFACE_LAYER_IDS[0];
       if (!styleReady.current || map.getLayer(id) === undefined) return;
       if (map.getLayoutProperty(id, 'visibility') !== 'visible' || map.getZoom() < LAYER_MIN_ZOOM.surface) return;
-      annotateSurfaceShade(map, shadeSeen);
+      annotateSurfaceShade(map, shadeSeen.current);
     });
 
     const emitViewport = (): void => {
@@ -687,7 +730,7 @@ export default function MapView({
     const map = mapRef.current;
     if (map !== null) syncPawpath(map);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tilesUrl, enabledLayers, disabledLevels, paws, warnings]);
+  }, [tilesUrl, tilesCredit, enabledLayers, disabledLevels, paws, warnings]);
 
   useEffect(() => {
     const map = mapRef.current;

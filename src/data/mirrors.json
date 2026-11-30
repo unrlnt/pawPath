@@ -1,0 +1,4 @@
+{
+  "_readme": "Community mirrors of the PawPath map tiles. Add yours with a pull request — see docs/mirrors.md. Every entry is checked by src/lib/mirrors.test.ts.",
+  "mirrors": []
+}

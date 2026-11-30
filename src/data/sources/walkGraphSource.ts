@@ -12,6 +12,8 @@ import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader as Pbf } from 'pbf';
 import { PMTiles, type Source } from 'pmtiles';
 
+import { fetchTile, isTileTemplate } from './tileFiles';
+
 import {
   ROUTE_MAX_TILES,
   ROUTE_SHADE_SIDE_REACH_M,
@@ -189,20 +191,29 @@ export function walkGraphSourceFor(url: string): WalkGraphSource {
   return source;
 }
 
+/** One z14 tile's raw vector data (already unpacked), or undefined when empty. */
+type TileReader = (x: number, y: number) => Promise<ArrayBuffer | undefined>;
+
 export class WalkGraphSource {
-  private readonly archive: PMTiles;
+  private readonly read: TileReader;
   private readonly tiles = new Map<string, Promise<DecodedTile>>();
 
+  /** `source`: a `.pmtiles` URL or archive, or a per-tile URL template (`…/{z}/{x}/{y}.pbf`). */
   constructor(source: string | Source) {
-    this.archive = new PMTiles(source);
+    if (typeof source === 'string' && isTileTemplate(source)) {
+      this.read = (x, y) => fetchTile(source, WALK_GRAPH_ZOOM, x, y);
+    } else {
+      const archive = new PMTiles(source);
+      this.read = async (x, y) => (await archive.getZxy(WALK_GRAPH_ZOOM, x, y))?.data;
+    }
   }
 
   private tile(x: number, y: number): Promise<DecodedTile> {
     const key = `${x}/${y}`;
     let pending = this.tiles.get(key);
     if (pending === undefined) {
-      pending = this.archive.getZxy(WALK_GRAPH_ZOOM, x, y).then((response) =>
-        response === undefined ? EMPTY_TILE : decodeRoutingTile(new Uint8Array(response.data), x, y),
+      pending = this.read(x, y).then((data) =>
+        data === undefined ? EMPTY_TILE : decodeRoutingTile(new Uint8Array(data), x, y),
       );
       // A failed fetch must not poison the cache: forget it so a retry refetches.
       pending.catch(() => this.tiles.delete(key));

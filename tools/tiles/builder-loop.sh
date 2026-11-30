@@ -56,12 +56,13 @@ else
 fi
 
 # What a build depends on besides OSM: the regions and the build recipe
-# (schema, osmium filter, bundled data). A deploy that changes any of them
+# (schema, osmium filter, build script and format, bundled data). A deploy that changes any of them
 # rebuilds right away instead of waiting for the weekly rebuild.
 build_key() {
   {
     echo "$TILE_REGIONS"
-    cat "$TILES_DIR/pawpath.schema.yml" "$TILES_DIR/osmium-filters.txt"
+    echo "${TILE_FORMAT:-files}"
+    cat "$TILES_DIR/pawpath.schema.yml" "$TILES_DIR/osmium-filters.txt" "$TILES_DIR/build.sh"
     cat "$TILES_DIR"/data/* 2>/dev/null
   } | sha256sum | cut -d' ' -f1
 }

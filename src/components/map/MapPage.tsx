@@ -23,7 +23,6 @@ import {
   type FeatureLevel,
   type LayerKey,
 } from '../../data/layers';
-import { loadTilesManifest } from '../../data/sources/tilesManifest';
 import { NO_WARNINGS, loadWaterWarnings, type WaterWarnings } from '../../data/sources/waterWarnings';
 import { isStoredLocation, readStored, writeStored } from '../../lib/storage';
 import ConditionsCard from '../conditions/ConditionsCard';
@@ -42,6 +41,7 @@ import NearbySheet from '../nearby/NearbySheet';
 import { useNearby } from '../nearby/useNearby';
 import ReportSheet, { ReportPlaceBar, type ReportTarget } from '../report/ReportSheet';
 import { useOsmSession } from '../report/useOsmSession';
+import { useTileServer } from './useTileServer';
 import { pendingAdds } from '../../data/sources/osmEdit';
 import RoutePanel, { SavedRoutesSheet } from '../route/RoutePanel';
 import { useRoutePlanner } from '../route/useRoutePlanner';
@@ -71,8 +71,6 @@ export default function MapPage() {
   const [viewport, setViewport] = useState<Viewport | undefined>(undefined);
   const [pin, setPin] = useState<{ lat: number; lng: number } | undefined>(undefined);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [tilesUrl, setTilesUrl] = useState<string | undefined>(undefined);
-  const [tilesError, setTilesError] = useState<string | undefined>(undefined);
   const [enabled, setEnabled] = useState<readonly LayerKey[]>(
     () => readStored(STORAGE_KEYS.enabledLayers, isLayerList) ?? [...DEFAULT_ENABLED_LAYERS],
   );
@@ -87,6 +85,12 @@ export default function MapPage() {
   const [report, setReport] = useState<ReportTarget | undefined>(undefined);
   const [nearbyOpen, setNearbyOpen] = useState(false);
   const [highlight, setHighlight] = useState<LngLat | undefined>(undefined);
+  // Tiles from the main server or the fastest community mirror covering the map.
+  const tileServer = useTileServer(
+    viewport !== undefined ? [viewport.centre.lng, viewport.centre.lat] : [centre.lng, centre.lat],
+  );
+  const tilesUrl = tileServer.url;
+  const tilesError = tileServer.error;
   const nearby = useNearby(tilesUrl);
   const [crosshairAt, setCrosshairAt] = useState<{ lat: number; lng: number } | undefined>(undefined);
   /** Reporting something missing: first place the spot, then describe it. */
@@ -220,16 +224,6 @@ export default function MapPage() {
     [planner.active, planner.waypoints, ready, planner.addWaypoint, planner.moveWaypoint, planner.removeWaypoint, planner.insertVia],
   );
 
-  useEffect(() => {
-    const controller = new AbortController();
-    void loadTilesManifest(controller.signal).then((outcome) => {
-      if (controller.signal.aborted) return;
-      if (outcome.ok) setTilesUrl(outcome.manifest.url);
-      else setTilesError(outcome.message);
-    });
-    return () => controller.abort();
-  }, []);
-
   // Ask for a location once. Denied or unavailable is fine: the map still
   // works from the stored or fallback centre, and search is one tap away.
   useEffect(() => {
@@ -296,6 +290,7 @@ export default function MapPage() {
           centre={centre}
           zoom={zoom}
           tilesUrl={tilesUrl}
+          tilesCredit={tileServer.credit}
           enabledLayers={enabled}
           disabledLevels={disabledLevels}
           paws={paws}

@@ -30,6 +30,8 @@ WORK_DIR=${WORK_DIR:-"$TILES_DIR/../../.tiles-work"}
 PLANETILER_VERSION=${PLANETILER_VERSION:-0.10.2}
 PLANETILER_JAR=${PLANETILER_JAR:-"$WORK_DIR/planetiler-$PLANETILER_VERSION.jar"}
 JAVA_XMX=${JAVA_XMX:-4g}
+# files (default; servers and mirrors) or pmtiles (one archive; local `npm run dev`).
+TILE_FORMAT=${TILE_FORMAT:-files}
 # Date AND time: the file is served as immutable, so a second build on the
 # same day must never reuse a name browsers (and the offline cache) hold.
 STAMP=$(date -u +%Y%m%d-%H%M)
@@ -68,6 +70,9 @@ fi
 
 rm -f "$WORK_DIR"/filtered/part-*.osm.pbf
 i=0
+# Where this build has data, one box per region ([west, south, east, north]):
+# the app uses it to pick a server that covers the walker (mirrors).
+areas_json=
 for source in "$@"; do
   i=$((i + 1))
   filtered="$WORK_DIR/filtered/part-$i.osm.pbf"
@@ -83,6 +88,8 @@ for source in "$@"; do
   # Comment lines in the expressions file are ignored by osmium.
   osmium tags-filter --overwrite -e "$TILES_DIR/osmium-filters.txt" -o "$filtered" "$input"
   log "  → $(du -h "$filtered" | cut -f1)"
+  box=$(osmium fileinfo -e -g data.bbox "$filtered" 2>/dev/null | tr -d '() ')
+  if [[ "$box" =~ ^-?[0-9.]+,-?[0-9.]+,-?[0-9.]+,-?[0-9.]+$ ]]; then areas_json+="[$box],"; fi
   if [[ $delete_after == 1 ]]; then rm -f "$input"; fi
 done
 
@@ -100,31 +107,62 @@ else
   rm -f "$WORK_DIR"/filtered/part-*.osm.pbf
 fi
 
-log "building $OUT_NAME"
-# Write next to the final name and rename once complete, so the web server
-# never serves a half-written archive.
-java -Xmx"$JAVA_XMX" -jar "$PLANETILER_JAR" generate-custom \
-  --schema="$TILES_DIR/pawpath.schema.yml" \
-  --osm_path="$merged" \
-  --bathing_path="$bathing" \
-  --output="$OUT_DIR/.$OUT_NAME.partial.pmtiles" \
-  --tmpdir="$WORK_DIR/tmp" \
-  --force
-mv -f "$OUT_DIR/.$OUT_NAME.partial.pmtiles" "$OUT_DIR/$OUT_NAME"
-
-# The app reads this to find the current file. Short-cached; the .pmtiles it
-# names is immutable, so a new build never mixes with old cached tiles.
+# Schema id: the app only uses tiles built with its own schema (mirrors too).
+SCHEMA_ID=$(sha256sum "$TILES_DIR/pawpath.schema.yml" | cut -c1-12)
 sources_json=$(for s in "$@"; do printf '"%s",' "${s##*/}"; done)
-cat > "$OUT_DIR/.manifest.json.tmp" <<JSON
+
+write_manifest() { # $1 = the JSON fields that say where the tiles are
+  cat > "$OUT_DIR/.manifest.json.tmp" <<JSON
 {
-  "url": "$OUT_NAME",
+  $1,
+  "areas": [${areas_json%,}],
+  "version": "$STAMP",
+  "schema": "$SCHEMA_ID",
   "builtAt": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
   "sources": [${sources_json%,}]
 }
 JSON
-mv -f "$OUT_DIR/.manifest.json.tmp" "$OUT_DIR/manifest.json"
+  mv -f "$OUT_DIR/.manifest.json.tmp" "$OUT_DIR/manifest.json"
+}
 
-rm -rf "$WORK_DIR/tmp" "$merged"
-log "done: $OUT_DIR/$OUT_NAME ($(du -h "$OUT_DIR/$OUT_NAME" | cut -f1))"
-# Keep the previous build for a week so cached manifests still resolve.
-find "$OUT_DIR" -maxdepth 1 -name 'pawpath-*.pmtiles' ! -name "$OUT_NAME" -mtime +7 -delete
+planetiler() { # $1 = output
+  java -Xmx"$JAVA_XMX" -jar "$PLANETILER_JAR" generate-custom \
+    --schema="$TILES_DIR/pawpath.schema.yml" \
+    --osm_path="$merged" \
+    --bathing_path="$bathing" \
+    --output="$1" \
+    --tmpdir="$WORK_DIR/tmp" \
+    --force
+}
+
+if [[ "$TILE_FORMAT" == "files" ]]; then
+  # One small file per tile, v/<stamp>/{z}/{x}/{y}.pbf (gzip inside, served
+  # as plain bytes; the app unpacks): a CDN can cache every tile, and any
+  # static host can serve a copy (mirrors). Written hidden, then renamed.
+  log "building v/$STAMP (one file per tile)"
+  mkdir -p "$OUT_DIR/v"
+  partial="$OUT_DIR/v/.$STAMP.partial"
+  rm -rf "$partial"
+  planetiler "$partial?format=files"
+  rm -rf "$OUT_DIR/v/$STAMP"
+  mv "$partial" "$OUT_DIR/v/$STAMP"
+  # Missing tiles (sea, empty land) are answered with this empty tile, so
+  # they are cacheable like the rest instead of a 404 per request.
+  : > "$OUT_DIR/empty.pbf"
+  write_manifest "\"tiles\": \"v/$STAMP/{z}/{x}/{y}.pbf\", \"minzoom\": 0, \"maxzoom\": 14"
+  rm -rf "$WORK_DIR/tmp" "$merged"
+  log "done: $OUT_DIR/v/$STAMP ($(du -sh "$OUT_DIR/v/$STAMP" | cut -f1), $(find "$OUT_DIR/v/$STAMP" -type f | wc -l) tiles)"
+  # Keep earlier builds for a week: a page loaded before the switch still
+  # reads its own version until it reloads.
+  find "$OUT_DIR/v" -mindepth 1 -maxdepth 1 -type d ! -name "$STAMP" -mtime +7 -exec rm -rf {} +
+  find "$OUT_DIR" -maxdepth 1 -name 'pawpath-*.pmtiles' -mtime +7 -delete
+else
+  # One .pmtiles archive (local development, `npm run dev`).
+  log "building $OUT_NAME"
+  planetiler "$OUT_DIR/.$OUT_NAME.partial.pmtiles"
+  mv -f "$OUT_DIR/.$OUT_NAME.partial.pmtiles" "$OUT_DIR/$OUT_NAME"
+  write_manifest "\"url\": \"$OUT_NAME\""
+  rm -rf "$WORK_DIR/tmp" "$merged"
+  log "done: $OUT_DIR/$OUT_NAME ($(du -h "$OUT_DIR/$OUT_NAME" | cut -f1))"
+  find "$OUT_DIR" -maxdepth 1 -name 'pawpath-*.pmtiles' ! -name "$OUT_NAME" -mtime +7 -delete
+fi
