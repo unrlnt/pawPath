@@ -774,7 +774,10 @@ proxy certificate in a throwaway copy), Flevoland tiles mounted:
   is at most 150 ms slower than the main server — or any covering mirror
   where the main server's `areas` do not cover the point. Re-chosen when the
   map leaves the current server's area; probes reused 10 min. 3 failed tiles
-  within a minute → that mirror is dropped for the session. Attribution adds
+  within a minute → that mirror is dropped for the session and the choice is
+  made again (next-fastest mirror, else the main server — 2026-11-30, tested
+  with two simulated mirrors on one area). Public README has a "Host a
+  mirror" section with region sizes (province / country / continent). Attribution adds
   "Tiles hosted by <name>". Mirrors **build their own region** with the same
   containers — nothing is copied from the main server.
 - **Trust**: tiles cannot be verified one by one; mirrors are people the

@@ -32,10 +32,46 @@ as the main site.
    main server (up to 150 ms slower is fine: mirrors exist to take load off
    it). Where the main server has no data at all, a covering mirror is used
    however slow it is.
-5. If your server starts failing tiles (3 within a minute), the app goes back
-   to the main server for that session.
+5. If your server starts failing tiles (3 within a minute), the app leaves
+   it for that session: to the next-fastest covering mirror, or back to the
+   main server.
 6. Walkers see "Tiles hosted by <your name>" in the map's attribution while
    your server is in use.
+
+## Choosing your region
+
+`TILE_REGIONS` takes [Geofabrik](https://download.geofabrik.de) extract ids,
+comma-separated — use the path of the download page without
+`-latest.osm.pbf`:
+
+| Cover | `TILE_REGIONS` | Disk (tiles) | While building | RAM | Build time |
+|---|---|---|---|---|---|
+| A province / state | `europe/netherlands/utrecht`, `europe/germany/bayern`, `europe/france/bretagne`, `north-america/us/oregon` | < 1 GB | a few GB | 2–4 GB (`JAVA_XMX=2g`) | minutes |
+| A country | `europe/belgium`, `europe/austria` | ~1–3 GB | ~10 GB | 4 GB | < 1 h |
+| Several countries | `europe/belgium,europe/luxembourg` | sum of them | largest + parts | 4–8 GB | sum of them |
+| A continent | `europe`, `south-america` | ~5–10 GB | ~70 GB | 8–16 GB (`JAVA_XMX=12g`) | hours |
+
+Numbers are estimates scaled from the main server's measured NL+DE build
+(≈ 6 GB of extracts → 1.3 GB of tiles in ~40 min); tiles on disk as single
+files take some extra room. Builds run at night at the lowest priority, so
+they don't get in the way of other things on your server.
+
+Your manifest lists the **areas** it covers automatically (one box per
+extract). Copy them into your registry entry — or a looser box around your
+region; the app only probes mirrors whose registered areas contain the map.
+
+**Small regions work best for walkers inside them.** The app picks a server
+by the centre of the map, and region boxes are rectangles: near the edge of a
+province, part of the map can fall outside your data. A country or larger
+avoids that almost entirely.
+
+## Several mirrors for one region
+
+Welcome — that is how the load spreads. Every walker's app times the
+covering mirrors and uses the fastest, so walkers end up on whichever mirror
+is closest and least busy. If one stops answering, its walkers move to the
+next-fastest mirror, then to the main server. There is nothing to
+coordinate between volunteers: register your own entry with your own `id`.
 
 ## Run it
 

@@ -8,7 +8,7 @@
  * - When the map moves somewhere the current server does not cover, or into
  *   a mirror's area, the choice is made again (probes are reused a while).
  * - A mirror that keeps failing tiles is dropped for the session; the map
- *   goes back to the main server.
+ *   moves to the next-fastest covering mirror, or back to the main server.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -50,6 +50,7 @@ export function useTileServer(point: LngLat | undefined): TileServerState {
   const current = useRef<{ server: string; host: string | undefined }>({ server: 'main', host: undefined });
   const run = useRef(0);
   const lastSignature = useRef<string | undefined>(undefined);
+  const lastPoint = useRef<LngLat | undefined>(undefined);
 
   const apply = useCallback((server: string) => {
     const probe = server === 'main' ? main.current : probes.current.get(server)?.probe;
@@ -102,6 +103,7 @@ export function useTileServer(point: LngLat | undefined): TileServerState {
   // of the current server's area.
   useEffect(() => {
     if (point === undefined) return;
+    lastPoint.current = point;
     const covering = MIRRORS.filter((m) => !dropped.current.has(m.id) && inAreas(point, m.areas)).map((m) => m.id);
     const cur = current.current.server;
     const curMirror = MIRRORS.find((m) => m.id === cur);
@@ -132,10 +134,12 @@ export function useTileServer(point: LngLat | undefined): TileServerState {
           console.warn(`[mirrors] leaving ${server}: ${recent.length} failed tiles`);
           dropped.current.add(server);
           lastSignature.current = undefined;
-          apply('main');
+          // The next-fastest mirror for this area if there is one, else the main server.
+          if (lastPoint.current === undefined) apply('main');
+          else void select(lastPoint.current);
         }
       }),
-    [apply],
+    [apply, select],
   );
 
   return state;
