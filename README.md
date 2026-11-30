@@ -1,13 +1,82 @@
-# PawPath
+# PawPath 🐾
 
-A free, no-login map for planning today's dog walk: paths that are kind to
-paws right now, shade, off-leash areas, official bathing spots, benches, bins,
-bag dispensers, drinking water, live conditions — and a route planner that
-prefers cool surfaces and shade in the heat. Routes save on your device and
-share as a link; there are no accounts and nothing is tracked.
+**A free map for planning today's dog walk** — which paths are kind to paws
+right now, where it's shady, where your dog may run off-leash, where to find
+a bin, a bag dispenser, a bench or water, and a walk planned around all of
+it.
 
-`CLAUDE.md` is the spec and the source of truth. Read it before changing
-anything.
+**Try it: [pawpath.unrulent.com](https://pawpath.unrulent.com)** — no
+account, no app store, nothing tracked. Works on any phone browser and can be
+installed like an app.
+
+> **Coverage today: the Netherlands and Germany.** Elsewhere you'll see the
+> base map and live conditions, but not the dog-walk details yet — that's
+> where [volunteer mirrors](#host-a-mirror--volunteers-welcome-) come in.
+
+## What it does
+
+**On the map**
+- **Paws, path by path.** Every path is coloured by how hot its own surface
+  gets for paws *right now* — asphalt in the sun can be too hot while the
+  grass path next to it is fine. Paths under trees count as cooler.
+- **Shade.** Woods, scrub and tree rows, hatched so you can see them at a
+  glance.
+- **Off-leash areas and dog rules.** Off-leash areas, fenced dog parks,
+  leash-required and no-dogs places — each with its own colour *and* icon.
+  "Dogs allowed" without a leash rule is never shown as off-leash.
+- **Official bathing spots** (EU bathing-water sites) with their latest
+  classification — never a "safe to swim" promise.
+- **Benches, waste bins, dog-waste bins, poop-bag dispensers, drinking water
+  and public toilets**, each switchable. Tap anything for the details.
+- **Your position follows you** while you walk; tap ◎ to keep the map
+  centred on you.
+
+**Today's conditions** (one line at the top, tap for more)
+- "Good to walk" or not, from paw temperature, UV, rain and air quality.
+- An estimated paw-temperature range per surface, the next good walk window,
+  rain in the next hours, sunset, heat-stress advice for dogs.
+- Seasonal reminders: ticks, grass seeds, processionary caterpillars, the
+  breeding-season leash rule, frost and road salt.
+
+**Plan a walk**
+- Tap to add stops; the route prefers paths, cool surfaces and shade when
+  it's hot, and avoids places dogs aren't allowed.
+- Drag the line or stops, undo, make it a round trip.
+- See how much of it is too hot, paved or shaded.
+- **Add a stop on the way**: the nearest water, bag dispenser, bin or bench.
+- **Walk it**: follow your position along the route.
+- Save walks on your phone, back them up to a file, share as a link, export
+  GPX.
+
+**Find nearby**
+- The three closest bins, dog-waste bins, bag dispensers, benches, water
+  taps, toilets or off-leash areas — with distance and direction, and "walk
+  there".
+
+**Help improve the map**
+- **Report something missing or gone** — a bench, bin, bag dispenser, tap or
+  toilet. Without an account it becomes an anonymous OpenStreetMap note that
+  volunteer mappers check.
+- **Have an OpenStreetMap account?** Sign in and add or remove these things
+  on the map directly, from your phone.
+
+**Works offline** for areas you've already looked at.
+
+## Privacy
+
+No accounts, no tracking, no ads. Your saved walks, filters and settings stay
+in your browser. Your location is used on your device only. Weather is asked
+for by your browser directly (rounded to about 10 km); place search goes to
+Photon. An OpenStreetMap sign-in is optional and stays on your device.
+
+## Contributing
+
+- **Map data**: everything comes from [OpenStreetMap](https://www.openstreetmap.org).
+  Adding a bin or an off-leash area there — or through the report button in
+  the app — improves PawPath for everyone with the next weekly update.
+- **Host a mirror**: carry part of the load for your region — see below.
+- **Code**: issues and pull requests welcome. Read `CLAUDE.md` first; it is
+  the spec and the record of every design decision.
 
 ## How it works
 
@@ -76,7 +145,7 @@ as small or large as your server allows, and several at once:
 Everything in detail — testing your mirror before the pull request, other
 static hosts, removal — is in **[docs/mirrors.md](docs/mirrors.md)**.
 
-## Running locally
+## Running locally (development)
 
 ```bash
 npm install
