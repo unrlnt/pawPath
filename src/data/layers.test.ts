@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 import { DEFAULT_DISABLED_LEVELS } from '../config';
-import { renderOsmiumFilters, renderSchema } from '../../tools/tiles/generateSchema';
+import { renderOsmiumFilters, renderSchema, renderSchemaId } from '../../tools/tiles/generateSchema';
 import { LAYER_EXAMPLES } from './layerExamples';
 import {
   ALL_LAYERS,
@@ -92,5 +92,10 @@ describe('generated Planetiler schema', () => {
       'utf8',
     );
     expect(committed).toBe(renderOsmiumFilters());
+  });
+
+  it('schema id is up to date with the schema', () => {
+    const committed = readFileSync(fileURLToPath(new URL('./schemaId.ts', import.meta.url)), 'utf8');
+    expect(committed).toBe(renderSchemaId());
   });
 });

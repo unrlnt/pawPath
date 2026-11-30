@@ -62,6 +62,26 @@ export const LAYER_MIN_ZOOM = {
   toilets: 13,
 } as const;
 
+// ---------------------------------------------------------------------------
+// Community mirrors (Phase 10, 2026-11-30): volunteers serve the same tiles
+// from their own servers; the app picks the fastest one that covers the
+// walker. Registry: src/data/mirrors.json (pull requests, docs/mirrors.md).
+// ---------------------------------------------------------------------------
+
+/** Extra mirror entries (JSON list, same shape as src/data/mirrors.json) — for trying a mirror locally. */
+export const EXTRA_MIRRORS_JSON: string | undefined = ENV['VITE_EXTRA_MIRRORS'];
+/** A mirror (or the main server) that does not answer its manifest in time is skipped. */
+export const MIRROR_PROBE_TIMEOUT_MS = 2_500;
+/** A mirror wins if it is at most this much slower than the main server — mirrors exist to take load off it. */
+export const MIRROR_PREFERENCE_MS = 150;
+/** A mirror whose build is older than this is not used (it stopped rebuilding). */
+export const MIRROR_MAX_AGE_DAYS = 14;
+/** Leave a mirror for the session after this many failed tiles within a minute. */
+export const MIRROR_FAILURES_TO_LEAVE = 3;
+export const MIRROR_FAILURE_WINDOW_MS = 60_000;
+/** Probe results are reused this long when the walker moves to another area. */
+export const MIRROR_PROBE_REUSE_MS = 10 * 60_000;
+
 /** Toilets mapped with these `access` values are neither drawn nor listed. */
 export const TOILET_HIDDEN_ACCESS = ['private', 'no'] as const;
 

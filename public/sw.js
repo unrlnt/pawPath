@@ -7,8 +7,11 @@
  *
  *  - Page (navigation)       network first, cached page when offline
  *  - /assets/*  (hashed)     cache first — file names change per release
+ *  - …/v/<build>/z/x/y.pbf   per-tile files, from this server or a community
+ *                            mirror: cache first (a build's tiles never
+ *                            change), capped
  *  - /tiles/*.pmtiles        each byte range cached on its own (immutable
- *                            file names per build), capped
+ *                            file names per build), capped — older builds
  *  - /tiles/*.json           network first, cached copy when offline
  *  - OpenFreeMap             cache first for tiles/fonts/sprites, capped
  *  - everything else         untouched (weather and search handle offline
@@ -24,6 +27,10 @@ const RANGES = 'pawpath-tile-ranges-v2';
 const BASEMAP = 'pawpath-basemap';
 const JSON_CACHE = 'pawpath-json';
 const MAX_RANGES = 600;
+const TILE_FILES = 'pawpath-tile-files';
+const MAX_TILE_FILES = 3000;
+/** A per-tile file of one build: …/v/20261130-0706/14/8455/5363.pbf (any host). */
+const TILE_FILE = /\/v\/\d{8}-\d{4}\/\d+\/\d+\/\d+\.pbf$/;
 const MAX_BASEMAP = 1500;
 
 self.addEventListener('install', (event) => {
@@ -124,6 +131,11 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
+
+  if (TILE_FILE.test(url.pathname) || (url.origin === self.location.origin && url.pathname === '/tiles/empty.pbf')) {
+    event.respondWith(cacheFirst(request, TILE_FILES, MAX_TILE_FILES));
+    return;
+  }
 
   if (url.origin === self.location.origin) {
     if (request.mode === 'navigate') {

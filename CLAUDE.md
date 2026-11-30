@@ -72,7 +72,8 @@ Weekly build (owner's server, or any build box)
 Owner's server — Coolify, docker-compose.yml     Cloudflare free proxy in front
   web   (Caddy, static only)
     /              the SPA (Vite build, baked into the image)
-    /tiles/        pawpath-YYYYMMDD-HHMM.pmtiles + manifest.json  ← shared volume
+    /tiles/        v/<build>/{z}/{x}/{y}.pbf + manifest.json  ← shared volume
+                   (one file per tile since 2026-11-30; .pmtiles still read)
     /tiles/water-warnings.json   optional (Phase 6) — no source with clear terms yet
   tiles (builder) rebuilds into the shared volume when > 7 days old
 
@@ -303,9 +304,12 @@ location's time zone, not the browser's.
   build time.
 - **Paw-heat recolouring** of surfaces is a MapLibre style expression driven
   by the current paw estimate, not a re-fetch.
-- **Caching** is HTTP caching: long `Cache-Control` on tiles, versioned file
-  name per build (`pawpath-YYYYMMDD-HHMM.pmtiles`) so a new build never mixes with
-  old cached tiles. Conditions: 1 h in `localStorage`.
+- **Caching** is HTTP caching: one immutable file per tile under a versioned
+  directory per build (`v/YYYYMMDD-HHMM/z/x/y.pbf`), so Cloudflare (one Cache
+  Rule), browsers and the service worker cache every tile and a new build
+  never mixes with old cached tiles. *Before 2026-11-30: one
+  `pawpath-YYYYMMDD-HHMM.pmtiles`, which Cloudflare's free plan could not
+  cache (> 512 MB).* Conditions: 1 h in `localStorage`.
 - **Coverage stats** replace the recon page: a script reports features per km²
   per layer for any bbox, read from the built tiles.
 
@@ -465,7 +469,13 @@ and no dog-specific weighting; keyed APIs (openrouteservice, GraphHopper) —
 keys would ship to every browser (§2.7); a self-hosted router — per-request
 compute on the owner's server (§2.4).
 
-### Phase 10 — Community mirrors (idea, 2026-11-22)
+### Phase 10 — Community mirrors (idea 2026-11-22, built 2026-11-30)
+
+*Built as "regional shards", see the decisions log ("Per-tile files and
+community mirrors"): volunteers build and host their own region with the
+same containers, register by pull request in `src/data/mirrors.json`, and the
+app picks the fastest server that covers the map. Guide: `docs/mirrors.md`.*
+
 Others host part of the map to share load. Feasible because tiles are static:
 - **Mirrors**: the manifest lists several hosts with the same file; the app
   picks one. Simple, but every mirror stores the whole file.
@@ -575,7 +585,9 @@ Constraints that keep this compatible with §2:
       "walk it"; shade along the route preferred in the heat and shown.
       Verified in the browser at Almere. "Add a stop" (water, bags, bin,
       bench) and "Find nearby" done 2026-11-23.)*
-- [ ] Phase 10 — Community mirrors *(idea)*
+- [x] Phase 10 — Community mirrors *(built 2026-11-30: registry by pull
+      request, schema/age checks, fastest covering server, fallback to the
+      main server; tested with a simulated mirror. No mirror registered yet.)*
 - [~] Phase 11 — Mobile app *(step 1, PWA, done 2026-11-23: installable,
       offline shell and offline map for areas already viewed; verified in
       Chromium. Capacitor not started.)*
@@ -723,6 +735,82 @@ proxy certificate in a throwaway copy), Flevoland tiles mounted:
   previous `tiles` image instead. Nothing else in that image changed.
 
 ### Decisions log
+
+**Per-tile files and community mirrors (2026-11-30, owner)**
+
+- **Caching first.** Cloudflare cached none of our tiles (`.pmtiles` is no
+  default-cached extension and the free plan caches no file over 512 MB).
+  The build now writes **one file per tile** with Planetiler's `files`
+  format: `tiles/v/<build>/z/x/y.pbf` (NL+DE ≈ 230k files), stored
+  gzip-compressed and **served as-is without `Content-Encoding`** — the app
+  unpacks (`unpackTile`, gzip magic check, `DecompressionStream`), so *any*
+  static host can serve a copy unchanged. Caddy: one year immutable,
+  `application/x-protobuf`, `Access-Control-Allow-Origin: *` on `/tiles/*`;
+  a tile the build did not write is rewritten to the 0-byte `empty.pbf`
+  (cacheable instead of a 404 per request). The owner adds one Cloudflare
+  Cache Rule (`/tiles/v/` → eligible for cache; steps in
+  `docs/deployment.md`). Old version directories are kept a week.
+- **Manifest** gains `tiles` (template), `areas` (one `[w,s,e,n]` box per
+  region, from `osmium fileinfo -e -g data.bbox` of each filtered part —
+  Planetiler's bounds are one rectangle; the extracts from the mirror site
+  carry no header box), `schema` (first 12 hex of the schema file's sha256)
+  and `version`. The app still reads `url` (`.pmtiles`); `TILE_FORMAT=pmtiles`
+  builds that for local development (Vite answers a missing tile with
+  `index.html`, which only Caddy's `empty.pbf` rule avoids).
+- **One string says where the tiles are**: a `.pmtiles` URL or a template
+  with `{z}/{x}/{y}` (`isTileTemplate`). MapLibre reads templates through the
+  `pawfiles://` protocol (fetch + unpack); the route planner / Find nearby
+  through `fetchTile`. The map now **replaces its source when the URL
+  changes** (new build or another server), keeping its layers at the same
+  place in the stack and resetting the per-path shade state.
+- **Mirrors** (`src/lib/mirrors.ts` pure, tested; `useTileServer`):
+  registry `src/data/mirrors.json` (id, name, https manifest URL, areas,
+  public contact), validated by a test so a bad pull request fails CI;
+  `VITE_EXTRA_MIRRORS` adds entries in a local build for trying a mirror.
+  The app probes the manifests of mirrors whose areas contain the map centre
+  (2.5 s timeout), keeps those with per-tile files, **the app's own schema
+  id** (`src/data/schemaId.ts`, generated with the schema and checked by a
+  staleness test) and a build under 14 days old, and picks the fastest if it
+  is at most 150 ms slower than the main server — or any covering mirror
+  where the main server's `areas` do not cover the point. Re-chosen when the
+  map leaves the current server's area; probes reused 10 min. 3 failed tiles
+  within a minute → that mirror is dropped for the session. Attribution adds
+  "Tiles hosted by <name>". Mirrors **build their own region** with the same
+  containers — nothing is copied from the main server.
+- **Trust**: tiles cannot be verified one by one; mirrors are people the
+  owner accepts by pull request and can remove the same way. Known
+  limitation: region boxes are rectangles, so near a border (e.g. Belgium
+  inside the Netherlands' box) a mirror and the main server may both "cover"
+  a point; the faster one wins.
+- Verified: Flevoland `files` build (1,240 tiles, 9.7 MB; manifest with
+  areas/schema). Real Caddy 2.10 image: tile 200 immutable, protobuf, CORS,
+  bytes identical; missing tile → 200, 0 bytes, immutable; manifest 5 min +
+  CORS; hidden partial build 404. Browser on the production build: map,
+  Find nearby (bench 80 m) and "Walk there" from per-tile files, no `.pmtiles`
+  request; with a simulated mirror (`mirror.test` proxied to the same files):
+  healthy → tiles from the mirror and "Tiles hosted by Test mirror"; other
+  schema → main server; tiles answering 500 → back to the main server after
+  3 failures; service worker cached the tile files and the map drew offline.
+  No page errors. 176 unit tests.
+
+**Night builds at low priority (2026-11-29, owner)**
+
+- Stays NL+DE. A due rebuild (age or changed recipe) now **waits for
+  `BUILD_WINDOW`** (default `00-05` UTC, may wrap midnight; empty = any
+  time) and runs under `nice -n 19` + `ionice -c 3`. A server without tiles
+  builds at once; `touch /srv/tiles/.build-now` forces one. Checks every
+  30 min (`CHECK_INTERVAL`, was 6 h — a check reads two small files), so the
+  window and the trigger are never missed by hours.
+- Tested with a stub build: empty server outside the window → builds at
+  once; stale tiles outside → "waiting for the build window"; `.build-now`
+  outside → builds and removes the trigger; stale inside → builds; the build
+  ran at nice 19.
+- Measured on the server: the NL+DE build takes ~40 min (2026-11-23,
+  19:51→20:33 UTC). **Cloudflare does not cache the tiles** (`cf-cache-status:
+  DYNAMIC`): `.pmtiles` is not a cached extension, and the free plan caches no
+  file over 512 MB anyway — every range request reaches Caddy. Revised planet
+  estimate from the measured ratio (≈ 6 GB of extracts → 1.32 GB): 12–20 GB
+  of tiles, 70–100 GB temporary disk, ~8–15 h, ~90 GB of downloads per build.
 
 **Sign in with OpenStreetMap; walks backup (2026-11-28, owner request)**
 

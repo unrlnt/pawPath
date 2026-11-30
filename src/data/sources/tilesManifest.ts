@@ -1,5 +1,5 @@
 /**
- * Finds the current PawPath tile file.
+ * Finds the current PawPath tiles.
  *
  * The build writes `manifest.json` next to an immutable, date-stamped
  * `.pmtiles` (CLAUDE.md §8). The manifest is the only thing that must not be
@@ -7,11 +7,41 @@
  */
 
 import { TILES_MANIFEST_URL } from '../../config';
+import { isBox, type Box } from '../../lib/mirrors';
 
 export interface TilesManifest {
-  /** Absolute URL of the current `.pmtiles` file. */
+  /**
+   * Where the tiles are, absolute: a per-tile URL template
+   * (`…/v/<build>/{z}/{x}/{y}.pbf`, since 2026-11-30) or a `.pmtiles` file
+   * (earlier builds and local development).
+   */
   readonly url: string;
   readonly builtAt: string | undefined;
+  /** Schema id the tiles were built with (see `src/data/schemaId.ts`); absent on old builds. */
+  readonly schema: string | undefined;
+  /** Where the build has data, one [west, south, east, north] box per region; absent on old builds. */
+  readonly areas: readonly Box[] | undefined;
+}
+
+/** Reads a manifest; `undefined` when it does not say where the tiles are. Pure. */
+export function parseManifest(raw: unknown, manifestUrl: string): TilesManifest | undefined {
+  const record = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+  const where = typeof record['tiles'] === 'string' && record['tiles'] !== '' ? record['tiles'] : record['url'];
+  if (typeof where !== 'string' || where === '') return undefined;
+  let url: string;
+  try {
+    // Relative to the manifest, so tiles can live on any host or path. The
+    // template's braces must survive URL parsing, which escapes them.
+    url = new URL(where, manifestUrl).toString().replace(/%7B/gi, '{').replace(/%7D/gi, '}');
+  } catch {
+    return undefined;
+  }
+  return {
+    url,
+    builtAt: typeof record['builtAt'] === 'string' ? record['builtAt'] : undefined,
+    schema: typeof record['schema'] === 'string' ? record['schema'] : undefined,
+    areas: Array.isArray(record['areas']) && record['areas'].every(isBox) && record['areas'].length > 0 ? record['areas'] : undefined,
+  };
 }
 
 export type ManifestOutcome =
@@ -36,19 +66,9 @@ export async function loadTilesManifest(signal?: AbortSignal): Promise<ManifestO
     if (!response.ok) {
       return { ok: false, message: `Map data is unavailable right now (HTTP ${response.status}). Try again in a little while.` };
     }
-    const raw: unknown = await response.json();
-    const record = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
-    if (typeof record['url'] !== 'string' || record['url'] === '') {
-      return { ok: false, message: 'Map data manifest is malformed.' };
-    }
-    return {
-      ok: true,
-      manifest: {
-        // Relative to the manifest, so tiles can live on any host or path.
-        url: new URL(record['url'], manifestUrl).toString(),
-        builtAt: typeof record['builtAt'] === 'string' ? record['builtAt'] : undefined,
-      },
-    };
+    const manifest = parseManifest(await response.json(), manifestUrl.toString());
+    if (manifest === undefined) return { ok: false, message: 'Map data manifest is malformed.' };
+    return { ok: true, manifest };
   } catch (cause) {
     if (signal?.aborted === true) return { ok: false, message: 'Cancelled.' };
     console.warn('[tiles] manifest failed', cause);

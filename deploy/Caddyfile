@@ -23,10 +23,24 @@
 	}
 
 	# Tiles: shared volume written by the `tiles` container. No `encode` here:
-	# the tiles inside a .pmtiles are already compressed, and compressing a
-	# range response would break the browser's pmtiles reader.
+	# tiles are stored gzip-compressed (the app unpacks them), and compressing
+	# a range response would break the browser's pmtiles reader.
 	handle_path /tiles/* {
 		root * /srv/tiles
+		# Community mirrors and other PawPath pages read these cross-origin.
+		header Access-Control-Allow-Origin "*"
+		# One file per tile, per build (v/<build>/z/x/y.pbf): never changes.
+		# Cloudflare caches them with one Cache Rule (docs/deployment.md).
+		@tilefile path_regexp ^/v/\d{8}-\d{4}/\d+/\d+/\d+\.pbf$
+		header @tilefile Cache-Control "public, max-age=31536000, immutable"
+		header @tilefile Content-Type "application/x-protobuf"
+		# A tile the build did not write (sea, empty land) is the empty tile —
+		# cacheable like the rest instead of a 404 per request.
+		@missingtile {
+			path_regexp ^/v/\d{8}-\d{4}/\d+/\d+/\d+\.pbf$
+			not file
+		}
+		rewrite @missingtile /empty.pbf
 		@archive path *.pmtiles
 		header @archive Cache-Control "public, max-age=31536000, immutable"
 		header /manifest.json Cache-Control "public, max-age=300"

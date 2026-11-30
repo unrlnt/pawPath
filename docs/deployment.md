@@ -111,10 +111,24 @@ build with `VITE_OSM_WEBSITE_URL` and `VITE_OSM_API_URL` set to that host.
 
 ### When the builder rebuilds
 
-On first start, when the tiles are older than `REBUILD_AFTER_DAYS`, and when
-the build recipe changed since the last build: `TILE_REGIONS`, the schema, the
-osmium filter or the bundled data. So a deploy that changes any of these
-rebuilds right away; an app-only deploy does not.
+A rebuild is **due** when the tiles are older than `REBUILD_AFTER_DAYS`
+(default 7), or when the build recipe changed since the last build:
+`TILE_REGIONS`, the schema, the osmium filter or the bundled data. An app-only
+deploy changes none of these.
+
+A due rebuild **starts only inside `BUILD_WINDOW`** (default `00-05`: hours in
+UTC, i.e. 01:00–06:00 in Dutch winter time and 02:00–07:00 in summer), so the
+heavy work happens at night. Builds run at the lowest CPU and disk priority
+(`nice 19`, `ionice` idle). Exceptions:
+
+- a server **without tiles** builds at once (first deploy);
+- **force a build now**: open Coolify's terminal for the `tiles` container
+  and run `touch /srv/tiles/.build-now`. It is picked up within 30 minutes
+  (`CHECK_INTERVAL`);
+- `BUILD_WINDOW=` (empty) allows any time, as before.
+
+New OSM edits reach the Geofabrik extracts the next day, and PawPath with
+the next build after that.
 
 ### Watching the builder
 
@@ -147,12 +161,25 @@ proxy in front.
 - Proxy the DNS record (orange cloud), SSL **Full (strict)**.
 - Static assets are cached at the edge by default (`/assets/*` is marked
   immutable by Caddy).
-- **Range requests on a large `.pmtiles`:** Cloudflare's free plan caches files
-  up to 512 MB only, so range requests on a bigger planet file pass through to
-  the server. Caddy serves those cheaply; start like this. If server load ever
-  matters, add a `pmtiles serve` container that exposes `/{z}/{x}/{y}.mvt`
-  (cacheable per tile with a Cache Rule for `/tiles/*`) and point the manifest
-  at it.
+- **Let Cloudflare cache the map tiles (one Cache Rule, free plan).** Since
+  2026-11-30 the build writes one small file per tile
+  (`/tiles/v/<build>/z/x/y.pbf`, each immutable). Cloudflare does not cache
+  `.pbf` by default, so add once:
+  1. Dashboard → your domain → **Caching → Cache Rules → Create rule**.
+  2. Name: `PawPath tiles`. **Custom filter expression**: field *URI Path*,
+     operator *starts with*, value `/tiles/v/`.
+  3. **Cache eligibility: Eligible for cache.** Edge TTL: *Use cache-control
+     header if present* (Caddy sends one year, immutable). Browser TTL: *Respect
+     origin*.
+  4. Deploy. Check: a tile URL answers `cf-cache-status: HIT` from the second
+     request on (e.g. `curl -sI https://your.domain/tiles/v/…/14/8429/5384.pbf`).
+
+  Then your server sends each tile about once per Cloudflare location per
+  build. Do **not** add `/tiles/manifest.json` to the rule: it must stay fresh
+  (5 minutes) so a new build is picked up.
+- *Before 2026-11-30* the tiles were one large `.pmtiles`; Cloudflare's free
+  plan caches no file over 512 MB, so every request reached the server. The app
+  still reads that format (local development uses it: `TILE_FORMAT=pmtiles`).
 
 ## What the web server sends
 
@@ -160,8 +187,9 @@ proxy in front.
 |---|---|---|
 | `/assets/*` | 1 year, immutable | hashed file names |
 | `/`, `/index.html` | 5 minutes | |
-| `/tiles/pawpath-YYYYMMDD-HHMM.pmtiles` | 1 year, immutable | new name per build; range requests; never re-compressed |
-| `/tiles/manifest.json` | 5 minutes | names the current build |
+| `/tiles/v/<build>/z/x/y.pbf` | 1 year, immutable | one file per tile, stored gzip-compressed and sent as-is (the app unpacks); a tile the build did not write is answered with the 0-byte `empty.pbf`; `Access-Control-Allow-Origin: *` |
+| `/tiles/pawpath-YYYYMMDD-HHMM.pmtiles` | 1 year, immutable | older builds and `TILE_FORMAT=pmtiles`; range requests; never re-compressed |
+| `/tiles/manifest.json` | 5 minutes | names the current build, its schema id and the areas it covers; `Access-Control-Allow-Origin: *` (mirrors) |
 | `/tiles/water-warnings.json` | 5 minutes | empty `{"warnings": []}` written by the `tiles` container; no live source yet (`docs/water-warnings.md`) |
 | `/tiles/.*` | 404 | in-progress builds and markers are hidden |
 | `/healthz` | — | `ok`, used by the container health check |
@@ -170,6 +198,12 @@ Every response also carries `Content-Security-Policy` (scripts only from this
 origin; connections and images to any https host, so basemap and search
 overrides keep working), `Permissions-Policy` (location for this site only),
 `X-Content-Type-Options` and `Referrer-Policy`.
+
+## Community mirrors
+
+Volunteers can host the tiles for a region and take load off this server:
+[mirrors.md](mirrors.md). Their entries live in `src/data/mirrors.json`
+(pull requests you review); nothing to configure on your server.
 
 ## Without Docker
 

@@ -27,7 +27,8 @@ src/data/layers.ts          the ONE definition of every layer, tag and level
 npm install
 # Build a small tile set once (needs java 21 + osmium-tool), e.g. Flevoland:
 curl -o data/flevoland.osm.pbf https://download.geofabrik.de/europe/netherlands/flevoland-latest.osm.pbf
-npm run tiles:build -- public/tiles data/flevoland.osm.pbf
+# One .pmtiles archive for local work (servers write one file per tile instead):
+TILE_FORMAT=pmtiles npm run tiles:build -- public/tiles data/flevoland.osm.pbf
 npm run dev          # http://localhost:5173
 ```
 
