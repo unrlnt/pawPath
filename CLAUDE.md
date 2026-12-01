@@ -736,6 +736,35 @@ proxy certificate in a throwaway copy), Flevoland tiles mounted:
 
 ### Decisions log
 
+**Outdated app copies and weather retries (2026-12-01, owner report)**
+
+- **What happened**: the first per-tile build went live at 00:41 UTC. The
+  owner's phone opened the installed app with no usable connection, so the
+  service worker served the page saved on the last visit — the app from
+  *before* PR #11, which only reads a manifest with `url`. Seconds later the
+  manifest came from the network in the new format and the old app said
+  "Map data manifest is malformed". Weather had failed at the same moment
+  (no connection) and stayed failed: it only refreshed hourly. Checked live:
+  the current app reads the manifest; tiles 200 and Cloudflare HIT.
+- **Fix 1 — the app knows when it is the outdated side.** The manifest has a
+  `format` (2 now; `MANIFEST_FORMAT` in config.ts and `build.sh`, bump both
+  on an incompatible change; no field = 1). A manifest the app cannot read,
+  or with a newer format, means "this copy of the app is old": it says
+  "PawPath has been updated. Reload to get the new version.", reloads itself
+  once (drops the `pawpath-shell-*` cache, updates the service worker; at
+  most once per 10 min via sessionStorage, `appUpdate.ts`), and after that
+  shows a Reload button — never a loop. Only helps from the next format change
+  on: copies already out there cannot be changed.
+- **Fix 2 — weather retries itself**: after 30 s, doubling to at most 5 min
+  (`CONDITIONS_RETRY_FIRST_MS` / `_MAX_MS`), and at once on the `online` event.
+- **Owner action**: Cloudflare sent `sw.js` with `max-age=14400` (its Browser
+  Cache TTL) although Caddy says `no-cache`; set Browser Cache TTL to
+  "Respect Existing Headers".
+- Browser (production build in Caddy): weather blocked at start → recovered
+  28 s after the network came back, 0.1 s when the browser went back online;
+  manifest served as `format: 3` → 2 page loads (one automatic reload), then
+  the banner with Reload, no "malformed", tapping Reload reloads. 178 tests.
+
 **Per-tile files and community mirrors (2026-11-30, owner)**
 
 - **Caching first.** Cloudflare cached none of our tiles (`.pmtiles` is no

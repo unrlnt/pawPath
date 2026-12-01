@@ -29,6 +29,8 @@ export interface TileServerState {
   readonly server: string;
   /** Main server problem, shown when no mirror stands in. */
   readonly error: string | undefined;
+  /** The server's manifest is newer than this copy of the app: reload. */
+  readonly outdated: boolean;
 }
 
 const hostOf = (url: string): string | undefined => {
@@ -40,9 +42,16 @@ const hostOf = (url: string): string | undefined => {
 };
 
 export function useTileServer(point: LngLat | undefined): TileServerState {
-  const [state, setState] = useState<TileServerState>({ url: undefined, credit: undefined, server: 'main', error: undefined });
+  const [state, setState] = useState<TileServerState>({
+    url: undefined,
+    credit: undefined,
+    server: 'main',
+    error: undefined,
+    outdated: false,
+  });
   const main = useRef<Probe | undefined>(undefined);
   const mainError = useRef<string | undefined>(undefined);
+  const mainOutdated = useRef(false);
   const mainLoaded = useRef<Promise<void> | undefined>(undefined);
   const probes = useRef(new Map<string, { probe: Probe | undefined; at: number }>());
   const dropped = useRef(new Set<string>());
@@ -57,11 +66,17 @@ export function useTileServer(point: LngLat | undefined): TileServerState {
     const mirror = MIRRORS.find((m) => m.id === server);
     if (probe === undefined) {
       current.current = { server: 'main', host: undefined };
-      setState({ url: undefined, credit: undefined, server: 'main', error: mainError.current });
+      setState({ url: undefined, credit: undefined, server: 'main', error: mainError.current, outdated: mainOutdated.current });
       return;
     }
     current.current = { server, host: hostOf(probe.manifest.url) };
-    setState({ url: probe.manifest.url, credit: server === 'main' ? undefined : mirror?.name, server, error: undefined });
+    setState({
+      url: probe.manifest.url,
+      credit: server === 'main' ? undefined : mirror?.name,
+      server,
+      error: undefined,
+      outdated: false,
+    });
   }, []);
 
   const select = useCallback(
@@ -95,7 +110,10 @@ export function useTileServer(point: LngLat | undefined): TileServerState {
     const started = performance.now();
     mainLoaded.current = loadTilesManifest().then((outcome) => {
       if (outcome.ok) main.current = { id: 'main', ms: performance.now() - started, manifest: outcome.manifest };
-      else mainError.current = outcome.message;
+      else {
+        mainError.current = outcome.message;
+        mainOutdated.current = outcome.outdated === true;
+      }
     });
   }, []);
 
