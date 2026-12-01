@@ -88,3 +88,26 @@ export function formatMinutes(min: number): string {
   const rest = Math.round(min - h * 60);
   return rest === 0 ? `${h} h` : `${h} h ${rest} min`;
 }
+
+/**
+ * Distance in metres from `point` to the nearest of `lines` (each a list of
+ * points), or `undefined` if none lies within `withinM`. Used to warn when
+ * the report cross sits on a mapped path line.
+ */
+export function nearestLineM(point: LngLat, lines: Iterable<readonly LngLat[]>, withinM: number): number | undefined {
+  // Cheap box test first: degrees of `withinM` around the point.
+  const dLat = withinM / 111_320;
+  const dLng = dLat / Math.max(0.01, Math.cos((point[1] * Math.PI) / 180));
+  let best: number | undefined;
+  for (const line of lines) {
+    for (let i = 1; i < line.length; i += 1) {
+      const a = line[i - 1] as LngLat;
+      const b = line[i] as LngLat;
+      if (Math.min(a[0], b[0]) > point[0] + dLng || Math.max(a[0], b[0]) < point[0] - dLng) continue;
+      if (Math.min(a[1], b[1]) > point[1] + dLat || Math.max(a[1], b[1]) < point[1] - dLat) continue;
+      const d = onSegment(point, a, b).distanceM;
+      if (d <= withinM && (best === undefined || d < best)) best = d;
+    }
+  }
+  return best;
+}

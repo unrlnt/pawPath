@@ -469,6 +469,12 @@ export const REPORT_CROSSHAIR_Y = 0.5;
 export const REPORT_SPOT_LIFT = 0.3;
 /** Zoom when "Report" starts the cross on the walker's position. */
 export const REPORT_START_ZOOM = 18;
+/**
+ * Report step 1: a cross closer than this to a mapped path line gets a hint
+ * to place the point where the thing actually stands, beside the path —
+ * mappers object to points drawn on top of a way.
+ */
+export const REPORT_ON_PATH_M = 2;
 /** OSM rejects longer note texts. */
 export const NOTE_MAX_LENGTH = 2_000;
 

@@ -103,6 +103,7 @@ export default function MapPage() {
   }, [tileServer.outdated]);
   const nearby = useNearby(tilesUrl);
   const [crosshairAt, setCrosshairAt] = useState<{ lat: number; lng: number } | undefined>(undefined);
+  const [crosshairOnPath, setCrosshairOnPath] = useState(false);
   /** Reporting something missing: first place the spot, then describe it. */
   const [reportStep, setReportStep] = useState<'place' | 'details'>('place');
   const [reportAt, setReportAt] = useState<{ lat: number; lng: number } | undefined>(undefined);
@@ -316,6 +317,7 @@ export default function MapPage() {
           highlight={highlight}
           addedByYou={added}
           onCrosshairMove={setCrosshairAt}
+          onCrosshairPath={(m) => setCrosshairOnPath(m !== undefined)}
           onUserPan={() => setFollowing(false)}
           onReportGone={(gone) => {
             planner.stop();
@@ -433,6 +435,7 @@ export default function MapPage() {
           ) : placing ? (
             <ReportPlaceBar
               canContinue={crosshairAt !== undefined}
+              onPath={crosshairOnPath}
               onCancel={closeReport}
               onContinue={() => {
                 if (crosshairAt === undefined) return;

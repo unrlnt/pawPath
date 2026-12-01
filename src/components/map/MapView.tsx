@@ -18,6 +18,7 @@ import {
   MAP_MIN_ZOOM,
   MAP_RECOLOUR_BASEMAP,
   MAP_STYLE_URL,
+  REPORT_ON_PATH_M,
 } from '../../config';
 import { SOURCE_ATTRIBUTION } from '../../data/attribution';
 import { fetchTile, fromProtocolUrl, isTileTemplate } from '../../data/sources/tileFiles';
@@ -38,6 +39,7 @@ import {
 import { osmUrlFor, popupModel, type PopupContext } from '../../map/popupModel';
 import { warmBasemap } from '../../map/warmBasemap';
 import { reportKindFor, type ReportKind } from '../../lib/notes';
+import { nearestLineM } from '../../lib/routing/edit';
 import type { LngLat, RouteSegment } from '../../lib/routing/route';
 import { palette, pawRisk } from '../../styles/tokens';
 
@@ -151,6 +153,8 @@ export interface MapViewProps {
    */
   readonly crosshair: { readonly x: number; readonly y: number } | undefined;
   readonly onCrosshairMove: (p: { lat: number; lng: number }) => void;
+  /** Metres from the cross to the nearest mapped path line, if within `REPORT_ON_PATH_M`. */
+  readonly onCrosshairPath?: (metres: number | undefined) => void;
   /** A place to point out ("Find nearby" result). */
   readonly highlight: LngLat | undefined;
   /** Points this walker added to OSM, marked until the weekly tiles have them. */
@@ -267,6 +271,7 @@ export default function MapView({
   onUserPan,
   crosshair,
   onCrosshairMove,
+  onCrosshairPath,
   highlight,
   addedByYou,
 }: MapViewProps) {
@@ -783,15 +788,46 @@ export default function MapView({
   useEffect(() => {
     const map = mapRef.current;
     if (map === null || crosshair === undefined) return;
-    const emit = (): void => {
+    const at = (): maplibregl.LngLat => {
       const canvas = map.getCanvas();
-      const p = map.unproject([canvas.clientWidth * crosshair.x, canvas.clientHeight * crosshair.y]);
+      return map.unproject([canvas.clientWidth * crosshair.x, canvas.clientHeight * crosshair.y]);
+    };
+    const emit = (): void => {
+      const p = at();
       onCrosshairMove({ lat: p.lat, lng: p.lng });
     };
+    // Once the map settles: is the cross on top of a mapped path line? The
+    // `walk` layer holds every walkable way, so it is the path network itself.
+    const checkPath = (): void => {
+      if (onCrosshairPath === undefined) return;
+      const p = at();
+      let lines: LngLat[][] = [];
+      try {
+        lines = map
+          .querySourceFeatures(PAWPATH_SOURCE_ID, { sourceLayer: 'walk' })
+          .flatMap((f) =>
+            f.geometry.type === 'LineString'
+              ? [f.geometry.coordinates]
+              : f.geometry.type === 'MultiLineString'
+                ? f.geometry.coordinates
+                : [],
+          )
+          .map((line) => line.map((c): LngLat => [c[0] ?? 0, c[1] ?? 0]));
+      } catch {
+        lines = []; // source not there yet
+      }
+      onCrosshairPath(nearestLineM([p.lng, p.lat], lines, REPORT_ON_PATH_M));
+    };
     emit();
+    checkPath();
     map.on('move', emit);
+    map.on('moveend', checkPath);
+    map.on('idle', checkPath);
     return () => {
       map.off('move', emit);
+      map.off('moveend', checkPath);
+      map.off('idle', checkPath);
+      onCrosshairPath?.(undefined);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [crosshair?.x, crosshair?.y]);

@@ -736,6 +736,24 @@ proxy certificate in a throwaway copy), Flevoland tiles mounted:
 
 ### Decisions log
 
+**Report: not on the path line (2026-12-01, owner after a real edit)**
+
+- **Why**: the owner's first direct OSM edit put a waste bin exactly on a
+  way's line, and an OSM moderator flagged it as inaccurate. PawPath adds a
+  free-standing node (never joins a way), but one drawn on top of a path
+  reads as "in the middle of the path".
+- **Now**: in step 1 ("Where is it?") the bar says "The cross is on a path.
+  Put it where the thing really stands — beside the path, not on it." while
+  the cross is within `REPORT_ON_PATH_M` (2 m) of a mapped walkable way. A
+  hint only — Continue stays available (the walker on the ground knows best).
+- **How**: on `moveend`/`idle`, MapView reads the `walk` layer of the loaded
+  tiles (`querySourceFeatures` — every walkable way, including footways the
+  surface layer lacks) and the pure `nearestLineM` (`src/lib/routing/edit.ts`,
+  tested, bounding-box pre-check) measures the distance. Nothing new loaded.
+- Browser (dev build on the live NL tiles, Almere): cross on a footway's
+  midpoint → hint; moved 4 m to a spot 3.9 m from any path → no hint.
+  No page errors. 188 tests.
+
 **Outside the mapped area (2026-12-01, owner)**
 
 - **When no server has data at the map's centre**, a small note says "No
