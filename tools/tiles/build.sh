@@ -115,6 +115,7 @@ write_manifest() { # $1 = the JSON fields that say where the tiles are
   cat > "$OUT_DIR/.manifest.json.tmp" <<JSON
 {
   $1,
+  "format": 2,
   "areas": [${areas_json%,}],
   "version": "$STAMP",
   "schema": "$SCHEMA_ID",

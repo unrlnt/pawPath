@@ -32,6 +32,7 @@ import {
   AdSlot,
   Banner,
   DataUnavailable,
+  UpdateAvailable,
   Disclaimer,
   LayerToggles,
   ZoomHint,
@@ -42,6 +43,7 @@ import { useNearby } from '../nearby/useNearby';
 import ReportSheet, { ReportPlaceBar, type ReportTarget } from '../report/ReportSheet';
 import { useOsmSession } from '../report/useOsmSession';
 import { useTileServer } from './useTileServer';
+import { autoReloadOnce, reloadToLatest } from '../../data/sources/appUpdate';
 import { pendingAdds } from '../../data/sources/osmEdit';
 import RoutePanel, { SavedRoutesSheet } from '../route/RoutePanel';
 import { useRoutePlanner } from '../route/useRoutePlanner';
@@ -91,6 +93,12 @@ export default function MapPage() {
   );
   const tilesUrl = tileServer.url;
   const tilesError = tileServer.error;
+  // An old copy of the app (from the offline cache) met newer map data:
+  // reload to the current version by itself once, else offer a button.
+  const [offerReload, setOfferReload] = useState(false);
+  useEffect(() => {
+    if (tileServer.outdated && !autoReloadOnce()) setOfferReload(true);
+  }, [tileServer.outdated]);
   const nearby = useNearby(tilesUrl);
   const [crosshairAt, setCrosshairAt] = useState<{ lat: number; lng: number } | undefined>(undefined);
   /** Reporting something missing: first place the spot, then describe it. */
@@ -339,7 +347,11 @@ export default function MapPage() {
           {!online ? (
             <Banner tone="warn">You are offline. The map shows what is already loaded; weather and new areas return when you are back online.</Banner>
           ) : null}
-          {tilesError !== undefined ? <DataUnavailable message={tilesError} /> : null}
+          {tilesError !== undefined && tileServer.outdated ? (
+            offerReload ? <UpdateAvailable message={tilesError} onReload={() => void reloadToLatest()} /> : null
+          ) : tilesError !== undefined ? (
+            <DataUnavailable message={tilesError} />
+          ) : null}
           <ZoomHint waiting={waiting} />
           {geolocation.message !== '' ? <Banner tone="info">{geolocation.message}</Banner> : null}
           {osm.message !== undefined ? <Banner tone="info">{osm.message}</Banner> : null}

@@ -177,6 +177,9 @@ proxy in front.
   Then your server sends each tile about once per Cloudflare location per
   build. Do **not** add `/tiles/manifest.json` to the rule: it must stay fresh
   (5 minutes) so a new build is picked up.
+- **Browser Cache TTL: "Respect Existing Headers"** (Caching → Configuration).
+  Otherwise Cloudflare tells browsers to keep `sw.js` for 4 hours although
+  Caddy sends `no-cache`, and phones pick up app updates later.
 - *Before 2026-11-30* the tiles were one large `.pmtiles`; Cloudflare's free
   plan caches no file over 512 MB, so every request reached the server. The app
   still reads that format (local development uses it: `TILE_FORMAT=pmtiles`).

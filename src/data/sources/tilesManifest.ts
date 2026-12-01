@@ -6,7 +6,7 @@
  * cached for long; everything it points at can be cached forever.
  */
 
-import { TILES_MANIFEST_URL } from '../../config';
+import { MANIFEST_FORMAT, TILES_MANIFEST_URL } from '../../config';
 import { isBox, type Box } from '../../lib/mirrors';
 
 export interface TilesManifest {
@@ -23,8 +23,19 @@ export interface TilesManifest {
   readonly areas: readonly Box[] | undefined;
 }
 
-/** Reads a manifest; `undefined` when it does not say where the tiles are. Pure. */
+/**
+ * Whether the manifest is in a format newer than this app knows — i.e. the
+ * app is an old copy (kept by the service worker) and the server moved on.
+ * Pure. Manifests before 2026-12-01 carry no `format` (format 1).
+ */
+export const isNewerManifestFormat = (raw: unknown): boolean => {
+  const format = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>)['format'] : undefined;
+  return typeof format === 'number' && format > MANIFEST_FORMAT;
+};
+
+/** Reads a manifest; `undefined` when it does not say where the tiles are, or is newer than this app. Pure. */
 export function parseManifest(raw: unknown, manifestUrl: string): TilesManifest | undefined {
+  if (isNewerManifestFormat(raw)) return undefined;
   const record = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
   const where = typeof record['tiles'] === 'string' && record['tiles'] !== '' ? record['tiles'] : record['url'];
   if (typeof where !== 'string' || where === '') return undefined;
@@ -46,7 +57,10 @@ export function parseManifest(raw: unknown, manifestUrl: string): TilesManifest 
 
 export type ManifestOutcome =
   | { readonly ok: true; readonly manifest: TilesManifest }
-  | { readonly ok: false; readonly message: string };
+  /** `outdated`: the server's manifest is one this copy of the app cannot read — a reload fixes it. */
+  | { readonly ok: false; readonly message: string; readonly outdated?: boolean };
+
+export const OUTDATED_MESSAGE = 'PawPath has been updated. Reload to get the new version.';
 
 export async function loadTilesManifest(signal?: AbortSignal): Promise<ManifestOutcome> {
   const manifestUrl = new URL(TILES_MANIFEST_URL, window.location.href);
@@ -67,7 +81,10 @@ export async function loadTilesManifest(signal?: AbortSignal): Promise<ManifestO
       return { ok: false, message: `Map data is unavailable right now (HTTP ${response.status}). Try again in a little while.` };
     }
     const manifest = parseManifest(await response.json(), manifestUrl.toString());
-    if (manifest === undefined) return { ok: false, message: 'Map data manifest is malformed.' };
+    // A manifest this app cannot read is almost always a newer one than the
+    // app (an old copy from the offline cache, 2026-12-01): say so, and let
+    // the page reload itself instead of calling the server's data broken.
+    if (manifest === undefined) return { ok: false, message: OUTDATED_MESSAGE, outdated: true };
     return { ok: true, manifest };
   } catch (cause) {
     if (signal?.aborted === true) return { ok: false, message: 'Cancelled.' };

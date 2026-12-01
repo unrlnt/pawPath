@@ -156,6 +156,23 @@ export function DataUnavailable({ message }: { message: string }) {
   );
 }
 
+/** This copy of the app is older than the server's map data: one tap reloads. */
+export function UpdateAvailable({ message, onReload }: { message: string; onReload: () => void }) {
+  return (
+    <div className="pointer-events-auto mx-2 flex items-center gap-3 rounded-blob bg-cream/95 px-3 py-2 shadow-soft ring-1 ring-creamDeep">
+      <Mascot size={44} />
+      <p className="flex-1 text-sm font-bold text-ink">{message}</p>
+      <button
+        type="button"
+        onClick={onReload}
+        className="min-h-[44px] shrink-0 rounded-full bg-terracotta px-4 font-display text-base text-cream shadow-soft active:bg-terracottaDeep"
+      >
+        Reload
+      </button>
+    </div>
+  );
+}
+
 /* ------------------------------------------------------------------ *
  * Ad slot (Phase 7) — space reserved either way, so enabling shifts nothing.
  * ------------------------------------------------------------------ */

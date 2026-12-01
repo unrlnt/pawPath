@@ -90,6 +90,13 @@ export const TOILET_HIDDEN_ACCESS = ['private', 'no'] as const;
  * Served with a short cache lifetime, while the `.pmtiles` it points at is
  * immutable — so a new build never mixes with tiles cached from an old one.
  */
+/**
+ * The newest manifest format this app reads. The tile build writes `format`;
+ * a higher number means the app is outdated and reloads itself (bump both,
+ * here and in tools/tiles/build.sh, when the manifest changes incompatibly).
+ * 1 = `url` (.pmtiles, no `format` field); 2 = `tiles` template (2026-11-30).
+ */
+export const MANIFEST_FORMAT = 2;
 export const TILES_MANIFEST_URL: string = ENV['VITE_TILES_MANIFEST_URL'] ?? '/tiles/manifest.json';
 
 /**
@@ -109,6 +116,10 @@ export const BATHING_SEASON_MONTHS = { start: 5, end: 9 } as const;
  * ------------------------------------------------------------------ */
 
 export const CONDITIONS_TTL_MS = 60 * 60 * 1000; // 1 hour
+/** A failed weather load is retried after this, doubling each time… */
+export const CONDITIONS_RETRY_FIRST_MS = 30_000;
+/** …up to this. Coming back online retries at once. */
+export const CONDITIONS_RETRY_MAX_MS = 5 * 60_000;
 
 /* ------------------------------------------------------------------ *
  * Paw surface temperature model  (CLAUDE.md §7)

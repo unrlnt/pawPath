@@ -4,11 +4,16 @@
  * Keyed on the 0.1° grid cell, so panning within a town does not refetch.
  * The summary re-evaluates every minute (the hour changes, the rain moves);
  * the data itself refreshes when its 1 h cache expires.
+ *
+ * A failed load is retried by itself — after 30 s, then less often (up to
+ * every 5 min), and at once when the phone comes back online. Without this a
+ * phone that opened the app with no connection showed "Weather is unavailable"
+ * until the next hourly refresh (owner, 2026-12-01).
  */
 
 import { useEffect, useMemo, useState } from 'react';
 
-import { CONDITIONS_TTL_MS } from '../../config';
+import { CONDITIONS_RETRY_FIRST_MS, CONDITIONS_RETRY_MAX_MS, CONDITIONS_TTL_MS } from '../../config';
 import { loadConditions, snapToGrid } from '../../data/sources/openMeteoSource';
 import { summarise, type ConditionsSummary } from '../../lib/conditions/summary';
 import type { Conditions } from '../../lib/conditions/types';
@@ -34,6 +39,7 @@ export function useConditions(point: { lat: number; lng: number } | undefined): 
   const [error, setError] = useState<string | undefined>(undefined);
   const [now, setNow] = useState(() => Date.now());
   const [refreshToken, setRefreshToken] = useState(0);
+  const [failures, setFailures] = useState(0);
 
   useEffect(() => {
     if (cellLat === undefined || cellLng === undefined) return;
@@ -41,11 +47,32 @@ export function useConditions(point: { lat: number; lng: number } | undefined): 
     setError(undefined);
     void loadConditions(cellLat, cellLng, controller.signal).then((outcome) => {
       if (controller.signal.aborted) return;
-      if (outcome.ok) setConditions(outcome.conditions);
-      else setError(outcome.message);
+      if (outcome.ok) {
+        setConditions(outcome.conditions);
+        setFailures(0);
+      } else {
+        setError(outcome.message);
+        setFailures((n) => n + 1);
+      }
     });
     return () => controller.abort();
   }, [cellLat, cellLng, refreshToken]);
+
+  // Retry a failed load: soon, then backing off.
+  useEffect(() => {
+    if (error === undefined || failures === 0) return;
+    const wait = Math.min(CONDITIONS_RETRY_FIRST_MS * 2 ** (failures - 1), CONDITIONS_RETRY_MAX_MS);
+    const timer = setTimeout(() => setRefreshToken((t) => t + 1), wait);
+    return () => clearTimeout(timer);
+  }, [error, failures]);
+
+  // Back online after a failure: try again right away.
+  useEffect(() => {
+    if (error === undefined) return;
+    const retry = (): void => setRefreshToken((t) => t + 1);
+    window.addEventListener('online', retry);
+    return () => window.removeEventListener('online', retry);
+  }, [error]);
 
   useEffect(() => {
     const tick = setInterval(() => setNow(Date.now()), MINUTE);
