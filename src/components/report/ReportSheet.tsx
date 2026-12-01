@@ -37,10 +37,13 @@ type SendState =
  */
 export function ReportPlaceBar({
   canContinue,
+  onPath,
   onCancel,
   onContinue,
 }: {
   canContinue: boolean;
+  /** The cross sits on a mapped path line. */
+  onPath: boolean;
   onCancel: () => void;
   onContinue: () => void;
 }) {
@@ -51,6 +54,11 @@ export function ReportPlaceBar({
     >
       <h2 className="font-display text-lg font-semibold leading-tight text-ink">Where is it?</h2>
       <p className="mt-0.5 text-sm text-inkSoft">Move the map until the cross sits on the spot.</p>
+      {onPath ? (
+        <p role="status" className="mt-2 rounded-2xl bg-sunny/60 px-3 py-2 text-sm font-bold text-ink">
+          The cross is on a path. Put it where the thing really stands — beside the path, not on it.
+        </p>
+      ) : null}
       <div className="mt-2 flex gap-2">
         <button type="button" className={`${chip} bg-cream text-ink`} onClick={onCancel}>
           Cancel
