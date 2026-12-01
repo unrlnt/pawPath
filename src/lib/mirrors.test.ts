@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { TILE_SCHEMA_ID } from '../data/schemaId';
 import type { TilesManifest } from '../data/sources/tilesManifest';
-import { chooseServer, parseMirrorRegistry, usableMirror, type Probe } from './mirrors';
+import { chooseServer, coveredAt, parseMirrorRegistry, usableMirror, type MirrorEntry, type Probe } from './mirrors';
 
 const now = Date.parse('2026-11-30T12:00:00Z');
 const manifest = (over: Partial<TilesManifest> = {}): TilesManifest => ({
@@ -74,5 +74,31 @@ describe('choosing a server', () => {
     const regOnly: Probe = { id: 'reg', ms: 100, manifest: manifest({ areas: undefined }), areas: [NL] };
     expect(chooseServer(almere, main, [regOnly])).toBe('reg');
     expect(chooseServer([5.57, 50.63], main, [regOnly])).toBe('main'); // Liège: outside the NL box
+  });
+});
+
+const liege = [5.57, 50.63] as const; // outside the NL box, inside BE
+
+describe('whether the map has data here', () => {
+  const main: Probe = { id: 'main', ms: 120, manifest: manifest({ areas: [NL] }) };
+  const be: MirrorEntry = { id: 'be-mirror', name: 'BE', manifest: 'https://be.example/tiles/manifest.json', areas: [BE], contact: '@be' };
+  const none = new Set<string>();
+
+  it('says nothing before the main manifest is known', () => {
+    expect(coveredAt(liege, undefined, [], none)).toBeUndefined();
+  });
+  it('is covered inside the main server areas', () => {
+    expect(coveredAt(almere, main, [], none)).toBe(true);
+  });
+  it('is not covered where no server has data', () => {
+    expect(coveredAt(liege, main, [], none)).toBe(false);
+    expect(coveredAt([-74.07, 4.71], main, [be], none)).toBe(false); // Bogotá
+  });
+  it('is covered by a registered mirror, unless that mirror is unavailable', () => {
+    expect(coveredAt(liege, main, [be], none)).toBe(true);
+    expect(coveredAt(liege, main, [be], new Set(['be-mirror']))).toBe(false);
+  });
+  it('treats an older main build without areas as covering everywhere', () => {
+    expect(coveredAt([-74.07, 4.71], { ...main, manifest: manifest({ areas: undefined }) }, [], none)).toBe(true);
   });
 });

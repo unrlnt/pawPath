@@ -736,6 +736,22 @@ proxy certificate in a throwaway copy), Flevoland tiles mounted:
 
 ### Decisions log
 
+**Outside the mapped area (2026-12-01, owner)**
+
+- **When no server has data at the map's centre**, a small note says "No
+  dog-walk details for this area yet. Weather and paw advice still work.
+  Help cover it" (links `docs/mirrors.md`), with a dismiss button (for the
+  session). General on purpose: no country names; it follows the main
+  manifest's `areas` plus every registered mirror's areas, minus mirrors
+  left this session or probed unusable (`coveredAt` in `src/lib/mirrors.ts`,
+  tested). Nothing is said until the main manifest is in; a main build
+  without `areas` counts as covering everywhere. The "zoom in to see" hint is
+  hidden there (zooming would not help).
+- Based on the **map centre**, which is the walker's position on opening —
+  so it also answers someone who pans to another country.
+- Browser (production build, NL+DE boxes as live): Almere no note, Paris
+  the note; dismiss hides it. 183 tests.
+
 **Outdated app copies and weather retries (2026-12-01, owner report)**
 
 - **What happened**: the first per-tile build went live at 00:41 UTC. The

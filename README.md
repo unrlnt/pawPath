@@ -10,8 +10,9 @@ account, no app store, nothing tracked. Works on any phone browser and can be
 installed like an app.
 
 > **Coverage today: the Netherlands and Germany.** Elsewhere you'll see the
-> base map and live conditions, but not the dog-walk details yet — that's
-> where [volunteer mirrors](#host-a-mirror--volunteers-welcome-) come in.
+> base map and live conditions, but not the dog-walk details yet (the app
+> tells you when you're outside the mapped area) — that's where
+> [volunteer mirrors](#host-a-mirror--volunteers-welcome-) come in.
 
 ## What it does
 
