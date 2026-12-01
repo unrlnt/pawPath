@@ -156,6 +156,35 @@ export function DataUnavailable({ message }: { message: string }) {
   );
 }
 
+/**
+ * The map centre is outside every server's data: say so once, plainly, and
+ * point to how a region can be added. Weather and paw advice still work.
+ */
+export function OutsideCoverage({ onDismiss }: { onDismiss: () => void }) {
+  return (
+    <div
+      role="status"
+      className="pointer-events-auto mx-2 flex items-center gap-3 rounded-blob bg-cream/95 px-3 py-2 shadow-soft ring-1 ring-creamDeep"
+    >
+      <Mascot mood="sleepy" size={44} />
+      <p className="flex-1 text-sm text-ink">
+        <span className="font-bold">No dog-walk details for this area yet.</span> Weather and paw advice still work.{' '}
+        <a className="font-bold underline" href={`${APP_CONTACT_URL}/blob/main/docs/mirrors.md`} target="_blank" rel="noreferrer">
+          Help cover it
+        </a>
+      </p>
+      <button
+        type="button"
+        onClick={onDismiss}
+        aria-label="Dismiss"
+        className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full text-xl text-inkSoft active:bg-creamDeep"
+      >
+        ×
+      </button>
+    </div>
+  );
+}
+
 /** This copy of the app is older than the server's map data: one tap reloads. */
 export function UpdateAvailable({ message, onReload }: { message: string; onReload: () => void }) {
   return (

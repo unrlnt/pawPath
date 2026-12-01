@@ -32,6 +32,7 @@ import {
   AdSlot,
   Banner,
   DataUnavailable,
+  OutsideCoverage,
   UpdateAvailable,
   Disclaimer,
   LayerToggles,
@@ -93,6 +94,7 @@ export default function MapPage() {
   );
   const tilesUrl = tileServer.url;
   const tilesError = tileServer.error;
+  const [outsideDismissed, setOutsideDismissed] = useState(false);
   // An old copy of the app (from the offline cache) met newer map data:
   // reload to the current version by itself once, else offer a button.
   const [offerReload, setOfferReload] = useState(false);
@@ -352,7 +354,10 @@ export default function MapPage() {
           ) : tilesError !== undefined ? (
             <DataUnavailable message={tilesError} />
           ) : null}
-          <ZoomHint waiting={waiting} />
+          {tilesError === undefined && tileServer.outside && !outsideDismissed ? (
+            <OutsideCoverage onDismiss={() => setOutsideDismissed(true)} />
+          ) : null}
+          {tileServer.outside ? null : <ZoomHint waiting={waiting} />}
           {geolocation.message !== '' ? <Banner tone="info">{geolocation.message}</Banner> : null}
           {osm.message !== undefined ? <Banner tone="info">{osm.message}</Banner> : null}
         </div>

@@ -17,7 +17,7 @@ import { MIRROR_FAILURES_TO_LEAVE, MIRROR_FAILURE_WINDOW_MS, MIRROR_PROBE_REUSE_
 import { onTileFailure } from '../../data/sources/tileFiles';
 import { MIRRORS, probeServer } from '../../data/sources/tileServers';
 import { loadTilesManifest } from '../../data/sources/tilesManifest';
-import { chooseServer, inAreas, usableMirror, type Probe } from '../../lib/mirrors';
+import { chooseServer, coveredAt, inAreas, usableMirror, type Probe } from '../../lib/mirrors';
 import type { LngLat } from '../../lib/routing/route';
 
 export interface TileServerState {
@@ -31,6 +31,8 @@ export interface TileServerState {
   readonly error: string | undefined;
   /** The server's manifest is newer than this copy of the app: reload. */
   readonly outdated: boolean;
+  /** No server (main or mirror) has map data at the map's centre. */
+  readonly outside: boolean;
 }
 
 const hostOf = (url: string): string | undefined => {
@@ -42,7 +44,7 @@ const hostOf = (url: string): string | undefined => {
 };
 
 export function useTileServer(point: LngLat | undefined): TileServerState {
-  const [state, setState] = useState<TileServerState>({
+  const [state, setState] = useState<Omit<TileServerState, 'outside'>>({
     url: undefined,
     credit: undefined,
     server: 'main',
@@ -160,5 +162,9 @@ export function useTileServer(point: LngLat | undefined): TileServerState {
     [apply, select],
   );
 
-  return state;
+  // Mirrors left this session, or probed and found unusable, have no data to offer.
+  const unavailable = new Set(dropped.current);
+  for (const [id, entry] of probes.current) if (entry.probe === undefined) unavailable.add(id);
+  const outside = point !== undefined && coveredAt(point, main.current, MIRRORS, unavailable) === false;
+  return { ...state, outside };
 }

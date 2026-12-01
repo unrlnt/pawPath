@@ -118,3 +118,21 @@ export function chooseServer(point: readonly [number, number], main: Probe | und
   if (main === undefined || !covers(main, point)) return best.id;
   return best.ms <= main.ms + MIRROR_PREFERENCE_MS ? best.id : 'main';
 }
+
+/**
+ * Whether any server can have map data at `point`: the main server's areas,
+ * or a registered mirror's areas — unless that mirror was left this session
+ * or its probe showed it unusable. `undefined` while the main server's
+ * manifest is not in (nothing is said before it is known). A main server
+ * without `areas` (older builds) counts as covering everywhere.
+ */
+export function coveredAt(
+  point: readonly [number, number],
+  main: Probe | undefined,
+  mirrors: readonly MirrorEntry[],
+  unavailable: ReadonlySet<string>,
+): boolean | undefined {
+  if (main === undefined) return undefined;
+  if (covers(main, point)) return true;
+  return mirrors.some((m) => !unavailable.has(m.id) && inAreas(point, m.areas));
+}
